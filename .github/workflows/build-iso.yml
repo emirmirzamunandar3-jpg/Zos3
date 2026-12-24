@@ -1,0 +1,51 @@
+name: Build ZOS ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ekstrak ZOS-final.zip (jika diunggah sebagai zip)
+        run: |
+          if [ -f ZOS-final.zip ]; then unzip -o ZOS-final.zip; fi
+          test -f build.sh || { echo "::error::build.sh tidak ditemukan"; exit 1; }
+
+      - name: Install dependensi
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            debootstrap debian-archive-keyring squashfs-tools xorriso \
+            grub-common grub2-common grub-pc-bin grub-efi-amd64-bin \
+            mtools dosfstools libxml2-utils python3 python3-pil fonts-dejavu-core unzip
+
+      - name: Validasi
+        run: |
+          xmllint --noout zos-config.xml
+          bash -n build.sh scripts/setup-xp-theme.sh scripts/setup-v2.sh
+          bash -n scripts/zos-installer.sh
+          v=$(xmllint --xpath 'string(/zos/metadata/version)' zos-config.xml)
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Build ISO
+        run: sudo bash build.sh zos-config.xml
+
+      - name: Upload ISO
+        uses: actions/upload-artifact@v7
+        with:
+          name: ZOS-v${{ env.VERSION }}
+          path: |
+            out/*.iso
+            out/*.sha256
+          compression-level: 0
+          if-no-files-found: error
